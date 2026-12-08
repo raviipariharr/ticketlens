@@ -8,6 +8,7 @@ Status = Literal["open", "in_progress", "resolved", "closed"]
 
 
 class TicketIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
     title: str = Field(min_length=3, max_length=200)
     description: str = Field(min_length=10, max_length=10000)
     customer_email: EmailStr

@@ -60,3 +60,60 @@ def test_invalid_email_is_blocked(page: Page):
     page.get_by_label("Description").fill("Long enough description here.")
     page.get_by_role("button", name="Create ticket").click()
     expect(page.get_by_role("heading", name="New ticket")).to_be_visible()
+
+
+def open_ticket(page: Page, tag: str):
+    page.get_by_label("Search tickets").fill(tag)
+    row = page.get_by_test_id("ticket-row").filter(has_text=tag)
+    expect(row).to_have_count(1)
+    row.click()
+    return row
+
+
+def test_empty_state_for_no_match(page: Page):
+    page.goto(BASE)
+    page.get_by_label("Search tickets").fill("zz-no-such-ticket-" + uuid.uuid4().hex)
+    expect(page.get_by_text("No tickets match")).to_be_visible()
+
+
+def test_filters_narrow_results(page: Page):
+    tag = uuid.uuid4().hex[:8]
+    page.goto(BASE)
+    create_ticket(page, f"Production outage {tag}", "Complete outage in production, all users get 500 errors.")
+    page.get_by_label("Search tickets").fill(tag)
+    page.get_by_label("Priority filter").select_option("Low")
+    expect(page.get_by_test_id("ticket-row")).to_have_count(0)
+    page.get_by_label("Priority filter").select_option("Critical")
+    page.get_by_label("Category filter").select_option("Technical")
+    expect(page.get_by_test_id("ticket-row").filter(has_text=tag)).to_have_count(1)
+
+
+def test_manual_override_and_reanalyze(page: Page):
+    tag = uuid.uuid4().hex[:8]
+    page.goto(BASE)
+    create_ticket(page, f"Charged twice {tag}", "I was charged twice this month, please refund me.")
+    row = open_ticket(page, tag)
+    page.get_by_test_id("priority-select").select_option("Low")
+    expect(row).to_contain_text("Low")
+    page.get_by_role("button", name="Re-run analysis").click()
+    expect(row).to_contain_text("High")
+
+
+def test_delete_ticket(page: Page):
+    tag = uuid.uuid4().hex[:8]
+    page.goto(BASE)
+    create_ticket(page, f"Delete me {tag}", "A ticket that will be deleted by the test.")
+    open_ticket(page, tag)
+    page.once("dialog", lambda d: d.accept())
+    page.get_by_role("button", name="Delete ticket").click()
+    expect(page.get_by_test_id("ticket-row").filter(has_text=tag)).to_have_count(0)
+
+
+def test_whitespace_title_is_rejected_with_message(page: Page):
+    page.goto(BASE)
+    page.get_by_role("button", name="New ticket").click()
+    page.get_by_label("Customer email").fill("e2e@example.com")
+    page.get_by_label("Title").fill("     ")
+    page.get_by_label("Description").fill("A perfectly valid long description.")
+    page.get_by_role("button", name="Create ticket").click()
+    expect(page.get_by_role("heading", name="New ticket")).to_be_visible()

@@ -53,9 +53,10 @@ def list_tickets(
 ):
     stmt = select(Ticket)
     if q:
-        like = f"%{q.strip()}%"
-        stmt = stmt.where(or_(Ticket.title.ilike(like), Ticket.description.ilike(like),
-                              Ticket.customer_email.ilike(like)))
+        esc = q.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        like = f"%{esc}%"
+        stmt = stmt.where(or_(Ticket.title.ilike(like, escape="\\"), Ticket.description.ilike(like, escape="\\"),
+                              Ticket.customer_email.ilike(like, escape="\\")))
     for col, val in ((Ticket.status, status), (Ticket.category, category),
                      (Ticket.priority, priority), (Ticket.sentiment, sentiment)):
         if val:
