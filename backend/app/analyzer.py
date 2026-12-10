@@ -1,9 +1,10 @@
-"""Ticket analysis: Claude when ANTHROPIC_API_KEY is set, keyword rules otherwise.
+"""Ticket analysis: an LLM when one is configured (see _call_llm), keyword rules otherwise.
 
 Any LLM failure (network, bad JSON, invalid labels) falls back to rules, so
 ticket creation never fails because of the AI provider.
 """
 import json
+import logging
 import os
 import re
 
@@ -102,7 +103,24 @@ SYSTEM = (
 )
 
 
-def analyze_llm(title: str, description: str) -> dict | None:
+def _call_llm(title: str, description: str) -> str | None:
+    """Returns the model's raw text, or None when no provider is configured.
+
+    Provider 1 (free options): any OpenAI-compatible API via LLM_BASE_URL / LLM_MODEL / LLM_API_KEY
+    (Groq, Google Gemini, OpenRouter, local Ollama). Provider 2: Anthropic via ANTHROPIC_API_KEY.
+    """
+    user = f"Title: {title}\n\n{description[:4000]}"
+    base = os.getenv("LLM_BASE_URL")
+    if base:
+        r = httpx.post(
+            base.rstrip("/") + "/chat/completions",
+            headers={"Authorization": f"Bearer {os.getenv('LLM_API_KEY') or 'none'}"},
+            json={"model": os.getenv("LLM_MODEL", ""), "temperature": 0, "max_tokens": 600,
+                  "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}]},
+            timeout=30,
+        )
+        r.raise_for_status()
+        return r.json()["choices"][0]["message"]["content"]
     key = os.getenv("ANTHROPIC_API_KEY")
     if not key:
         return None
@@ -110,12 +128,21 @@ def analyze_llm(title: str, description: str) -> dict | None:
         "https://api.anthropic.com/v1/messages",
         headers={"x-api-key": key, "anthropic-version": "2023-06-01"},
         json={"model": os.getenv("ANTHROPIC_MODEL", "claude-sonnet-4-6"), "max_tokens": 600,
-              "system": SYSTEM,
-              "messages": [{"role": "user", "content": f"Title: {title}\n\n{description[:4000]}"}]},
+              "system": SYSTEM, "messages": [{"role": "user", "content": user}]},
         timeout=20,
     )
     r.raise_for_status()
-    text = r.json()["content"][0]["text"]
+    return r.json()["content"][0]["text"]
+
+
+def llm_configured() -> bool:
+    return bool(os.getenv("LLM_BASE_URL") or os.getenv("ANTHROPIC_API_KEY"))
+
+
+def analyze_llm(title: str, description: str) -> dict | None:
+    text = _call_llm(title, description)
+    if text is None:
+        return None
     data = json.loads(text[text.index("{"): text.rindex("}") + 1])
     assert data["category"] in CATEGORIES and data["priority"] in PRIORITIES
     assert data["sentiment"] in SENTIMENTS
@@ -130,6 +157,6 @@ def analyze(title: str, description: str) -> dict:
         result = analyze_llm(title, description)
         if result:
             return result
-    except Exception:
-        pass
+    except Exception as e:  # never fail ticket creation because of the provider
+        logging.getLogger("uvicorn.error").warning("LLM analysis failed, using rules: %s: %s", type(e).__name__, str(e)[:200])
     return analyze_rules(title, description)

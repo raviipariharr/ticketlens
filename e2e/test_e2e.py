@@ -7,7 +7,6 @@ from playwright.sync_api import Page, expect
 
 BASE = os.getenv("E2E_BASE_URL", "http://localhost:5173")
 
-
 def create_ticket(page: Page, title: str, description: str):
     page.get_by_role("button", name="New ticket").click()
     page.get_by_label("Customer email").fill("e2e@example.com")

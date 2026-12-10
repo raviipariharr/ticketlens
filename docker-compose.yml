@@ -15,8 +15,12 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg2://postgres:postgres@db:5432/tickets
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-}
     depends_on:
       db: { condition: service_healthy }
+    extra_hosts: ["host.docker.internal:host-gateway"]
     ports: ["8000:8000"]
   frontend:
     build: ./frontend
